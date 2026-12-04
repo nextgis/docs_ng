@@ -1,0 +1,51 @@
+[rules]
+page_priorities = """
+fixture_mobile/tracks.html#gpx 90 export to gpx | download gpx
+fixture_web/tracks.html#gpx 100 export to gpx | download gpx
+fixture_web/tracks.html#report 100 publish report
+"""
+
+[[documents]]
+id = "mobile-gpx"
+url = "/fixture_mobile/tracks.html#gpx"
+heading = "download gpx"
+
+[[documents]]
+id = "web-gpx"
+url = "/fixture_web/tracks.html#gpx"
+heading = "export to gpx"
+
+[[documents]]
+id = "web-report"
+url = "/fixture_web/tracks.html#report"
+heading = "Track reports"
+
+[[documents]]
+id = "plain-export"
+heading = "export features"
+
+[[queries]]
+query = "export to gpx"
+expected = ["web-gpx", "mobile-gpx"]
+
+[[queries]]
+query = "download gpx"
+expected = ["web-gpx", "mobile-gpx"]
+
+[[queries]]
+query = "export to gpx"
+params = { enable_curations = "false" }
+expected = ["web-gpx"]
+
+[[queries]]
+query = "download gpx"
+params = { enable_curations = "false" }
+expected = ["mobile-gpx"]
+
+[[queries]]
+query = "publish report"
+expected = ["web-report"]
+
+[[queries]]
+query = "export features"
+expected = ["plain-export"]

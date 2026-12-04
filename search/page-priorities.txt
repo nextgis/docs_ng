@@ -1,0 +1,8 @@
+# Enter the page path and weight separated by a space.
+# To pin a result, add exact search queries after the weight, separated by |.
+# Add a #fragment to target a single section.
+
+docs_ngweb/source/admin_interface.html 100
+
+docs_ngweb/source/feature_table.html#table-search-filter 100 filter | filtering
+docs_ngconnect/source/filter.html 90 filter | filtering

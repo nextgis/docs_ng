@@ -1,0 +1,6 @@
+# Enter the module directory and weight separated by a space.
+# Higher weights rank first when text relevance and page weight are equal.
+docs_ngweb 40
+docs_ngconnect 30
+docs_ngqgis 20
+docs_ngmobile 10

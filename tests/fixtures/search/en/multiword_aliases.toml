@@ -1,0 +1,32 @@
+[rules]
+aliases = "base map | basemap"
+
+[[documents]]
+id = "basemap"
+content = "base map"
+
+[[documents]]
+id = "background"
+content = "basemap"
+
+[[documents]]
+id = "web-map"
+content = "web map"
+
+[[queries]]
+query = "basemap"
+expected = [["basemap", "background"]]
+
+[[queries]]
+query = "base map"
+expected = [["basemap", "background"]]
+
+[[queries]]
+query = "basemap"
+params = { enable_synonyms = "false" }
+expected = ["background"]
+
+[[queries]]
+query = "base map"
+params = { enable_synonyms = "false" }
+expected = ["basemap"]
