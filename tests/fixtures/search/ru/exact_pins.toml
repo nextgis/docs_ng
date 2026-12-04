@@ -1,0 +1,51 @@
+[rules]
+page_priorities = """
+fixture_mobile/tracks.html#gpx 90 экспорт в gpx | выгрузка в gpx
+fixture_web/tracks.html#gpx 100 экспорт в gpx | выгрузка в gpx
+fixture_web/tracks.html#report 100 публикация отчета
+"""
+
+[[documents]]
+id = "mobile-gpx"
+url = "/fixture_mobile/tracks.html#gpx"
+heading = "выгрузка в gpx"
+
+[[documents]]
+id = "web-gpx"
+url = "/fixture_web/tracks.html#gpx"
+heading = "экспорт в gpx"
+
+[[documents]]
+id = "web-report"
+url = "/fixture_web/tracks.html#report"
+heading = "отчеты о треках"
+
+[[documents]]
+id = "plain-export"
+heading = "экспорт объектов"
+
+[[queries]]
+query = "экспорт в gpx"
+expected = ["web-gpx", "mobile-gpx"]
+
+[[queries]]
+query = "выгрузка в gpx"
+expected = ["web-gpx", "mobile-gpx"]
+
+[[queries]]
+query = "экспорт в gpx"
+params = { enable_curations = "false" }
+expected = ["web-gpx"]
+
+[[queries]]
+query = "выгрузка в gpx"
+params = { enable_curations = "false" }
+expected = ["mobile-gpx"]
+
+[[queries]]
+query = "публикация отчета"
+expected = ["web-report"]
+
+[[queries]]
+query = "экспорт объектов"
+expected = ["plain-export"]

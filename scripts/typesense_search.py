@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
@@ -146,7 +146,11 @@ def schema_for(collection, language, *, stem=True):
             {"name": name, "type": "string", "index": False}
             for name in ("url", "path", "language")
         ]
-        + [{"name": "section", "type": "string", "index": False, "optional": True}],
+        + [
+            {"name": "section", "type": "string", "index": False, "optional": True},
+            {"name": "priority", "type": "int64"},
+        ],
+        "default_sorting_field": "priority",
         "token_separators": ["-", "_"],
         "metadata": {"nextgis_docs_search": {"language": language, "published": False}},
     }
@@ -174,12 +178,121 @@ def load_synonyms(path, language):
     return groups
 
 
-def delete_synonyms(client, collection):
-    # Each prepared collection owns its set; never update a published set in place.
+def priority_rows(path, *, allow_queries=False):
     try:
-        client.json(
-            "DELETE", "/synonym_sets/" + quote(collection + "_synonyms", safe="")
-        )
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError) as error:
+        raise SearchError(f"Cannot read search priorities in {path}: {error}") from None
+
+    format_hint = (
+        "expected PATH WEIGHT [QUERY | QUERY]" if allow_queries else "expected MODULE WEIGHT"
+    )
+    for number, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        location = f"{path}:{number}"
+        fields = line.split(maxsplit=2)
+        if len(fields) not in ((2, 3) if allow_queries else (2,)):
+            raise SearchError(f"{location}: {format_hint}")
+        target, raw_weight, *query_field = fields
+        try:
+            weight = int(raw_weight)
+        except ValueError:
+            weight = -1
+        if not 0 <= weight <= 2**31 - 1:
+            raise SearchError(f"{location}: weight must be an integer from 0 to {2**31 - 1}")
+        queries = ()
+        if query_field:
+            queries = tuple(" ".join(query.lower().split()) for query in query_field[0].split("|"))
+        if "" in queries or len(set(queries)) != len(queries):
+            raise SearchError(f"{location}: empty or repeated search phrase")
+        yield location, target, weight, queries
+
+
+def apply_priorities(records, directory):
+    modules = {}
+    for location, module, weight, _ in priority_rows(directory / "module-priorities.txt"):
+        if not re.fullmatch(r"[\w-]+", module):
+            raise SearchError(f"{location}: expected a top-level module directory")
+        if module in modules:
+            raise SearchError(f"{location}: repeated module {module}")
+        modules[module] = weight
+
+    # A bare page path can match multiple records, one per indexed section.
+    pages = {}
+    for record in records:
+        url = urlsplit(record["url"])
+        page = unquote(url.path).lstrip("/")
+        anchor = unquote(url.fragment)
+        pages.setdefault(page, {}).setdefault(anchor, []).append(record)
+
+    global_weights = {}
+    pins = {}
+    seen = set()
+    rules = directory / "page-priorities.txt"
+    for location, target, weight, queries in priority_rows(rules, allow_queries=True):
+        page, separator, anchor = target.removeprefix("/").partition("#")
+        page, anchor = unquote(page), unquote(anchor)
+        if (
+            not page
+            or page.startswith("/")
+            or any(c in page for c in ":?\\")
+            or any(part in (".", "..") for part in page.split("/"))
+            or (separator and not anchor)
+        ):
+            raise SearchError(f"{location}: expected a relative page path, optionally with #anchor")
+        for query in queries or (None,):
+            key = page, anchor, query
+            if key in seen:
+                raise SearchError(f"{location}: repeated priority for {target}")
+            seen.add(key)
+
+        sections = pages.get(page)
+        if sections is None or (anchor and anchor not in sections):
+            print(
+                f"Search priority warning: {location}: {target} is not in this index",
+                file=sys.stderr,
+            )
+            continue
+        if not queries:
+            global_weights[page, anchor] = weight
+            continue
+
+        # Pin one result. A bare page takes its introduction or first indexed section.
+        record = (sections.get(anchor) or next(iter(sections.values())))[0]
+        for query in queries:
+            weights = pins.setdefault(query, {})
+            doc_id = record["id"]
+            weights[doc_id] = max(weight, weights.get(doc_id, 0))
+
+    # Encode page weight followed by module weight in the native default sort.
+    module_scale = max(modules.values(), default=0) + 1
+    for page, sections in pages.items():
+        module_weight = modules.get(page.split("/", 1)[0], 0)
+        page_weight = global_weights.get((page, ""), 0)
+        for anchor, fragments in sections.items():
+            weight = global_weights.get((page, anchor), page_weight)
+            for record in fragments:
+                record["priority"] = weight * module_scale + module_weight
+
+    return [
+        {
+            "id": str(number),
+            "rule": {"query": query, "match": "exact"},
+            "includes": [
+                {"id": doc_id, "position": position}
+                for position, doc_id in enumerate(sorted(weights, key=weights.get, reverse=True), 1)
+            ],
+            "filter_curated_hits": True,
+        }
+        for number, (query, weights) in enumerate(pins.items(), 1)
+    ]
+
+
+def delete_search_set(client, resource, name):
+    try:
+        client.json("DELETE", f"/{resource}/" + quote(name, safe=""))
     except SearchError as error:
         if error.status_code != 404:
             raise
@@ -225,7 +338,7 @@ class TypesenseClient:
         return result
 
 
-def verify_collection(client, collection, language, count, *, stem=True):
+def verify_collection(client, collection, language, count, *, stem=True, curated=False):
     metadata = client.json("GET", "/collections/" + quote(collection, safe=""))
     if (
         metadata.get("name") != collection
@@ -247,6 +360,8 @@ def verify_collection(client, collection, language, count, *, stem=True):
             raise SearchError("Stored collection language schema does not match")
     if not stem and metadata.get("synonym_sets") != [collection + "_synonyms"]:
         raise SearchError("Stored collection is missing its synonym set")
+    if curated and metadata.get("curation_sets") != [collection + "_curations"]:
+        raise SearchError("Stored collection is missing its curation set")
     return metadata
 
 
@@ -291,12 +406,14 @@ def cleanup_collections(client, language, current, previous, collections):
         if name not in aliases.values():
             try:
                 client.json("DELETE", "/collections/" + quote(name, safe=""))
-                if name + "_synonyms" in collection.get("synonym_sets", []):
-                    delete_synonyms(client, name)
             except SearchError as error:
                 # Another publisher may already have removed this snapshot entry.
                 if error.status_code != 404:
                     raise
+            for resource, suffix in (("synonym_sets", "_synonyms"), ("curation_sets", "_curations")):
+                set_name = name + suffix
+                if set_name in collection.get(resource, []):
+                    delete_search_set(client, resource, set_name)
 
 
 def prepare_index(client, input_path, language, collection, state_path, base_url=None):
@@ -307,7 +424,9 @@ def prepare_index(client, input_path, language, collection, state_path, base_url
     if state_path.exists():
         state_path.unlink()
     records = read_records(input_path, language)
-    synonyms = load_synonyms(PROJECT_ROOT / "search" / "aliases.txt", language)
+    settings = PROJECT_ROOT / "search"
+    synonyms = load_synonyms(settings / "aliases.txt", language)
+    curations = apply_priorities(records, settings)
     # Typesense 30.2 can miss synonyms whose tokens were stemmed in the index.
     stem = not synonyms
     if base_url is not None:
@@ -316,23 +435,28 @@ def prepare_index(client, input_path, language, collection, state_path, base_url
             if not record["url"].startswith("/"):
                 raise SearchError("A base URL requires site-relative search records")
             record["url"] = base_url + record["url"]
+    collection_path = "/collections/" + quote(collection, safe="")
     client.json("POST", "/collections", schema_for(collection, language, stem=stem))
+    owned_sets = {}
     try:
-        if synonyms:
-            synonym_set = collection + "_synonyms"
+        # Each prepared collection owns its sets and publishes them via the alias.
+        for resource, suffix, items in (
+            ("synonym_sets", "_synonyms", synonyms),
+            ("curation_sets", "_curations", curations),
+        ):
+            if items:
+                name = collection + suffix
+                owned_sets[resource] = name
+                client.json("PUT", f"/{resource}/" + quote(name, safe=""), {"items": items})
+        if owned_sets:
             client.json(
-                "PUT", "/synonym_sets/" + quote(synonym_set, safe=""), {"items": synonyms}
-            )
-            client.json(
-                "PATCH", "/collections/" + quote(collection, safe=""),
-                {"synonym_sets": [synonym_set]},
+                "PATCH", collection_path,
+                {resource: [name] for resource, name in owned_sets.items()},
             )
         payload = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records)
         response = client.request(
             "POST",
-            "/collections/"
-            + quote(collection, safe="")
-            + "/documents/import?action=create",
+            collection_path + "/documents/import?action=create",
             payload.encode("utf-8"),
             "text/plain",
         )
@@ -348,7 +472,9 @@ def prepare_index(client, input_path, language, collection, state_path, base_url
                 ) from None
             if not isinstance(result, dict) or result.get("success") is not True:
                 raise SearchError(f"Typesense import rejected document {number}")
-        verify_collection(client, collection, language, len(records), stem=stem)
+        verify_collection(
+            client, collection, language, len(records), stem=stem, curated=bool(curations),
+        )
         state = {
             "version": 1,
             "host": client.host,
@@ -356,6 +482,7 @@ def prepare_index(client, input_path, language, collection, state_path, base_url
             "language": language,
             "document_count": len(records),
             "stem": stem,
+            "curated": bool(curations),
             "verified": True,
             "prepared_at": datetime.now(UTC).isoformat(),
         }
@@ -365,9 +492,9 @@ def prepare_index(client, input_path, language, collection, state_path, base_url
         # failed (for example, the name already existed), execution never gets here.
         try:
             if collection not in collection_aliases(client).values():
-                client.json("DELETE", "/collections/" + quote(collection, safe=""))
-                if synonyms:
-                    delete_synonyms(client, collection)
+                client.json("DELETE", collection_path)
+                for resource, name in owned_sets.items():
+                    delete_search_set(client, resource, name)
         except SearchError as error:
             print(f"Search cleanup warning: {error}", file=sys.stderr)
         raise
@@ -393,9 +520,10 @@ def publish_index(client, state_path):
             "State has an invalid count or belongs to another Typesense endpoint"
         )
     stem = state.get("stem", True)
-    if type(stem) is not bool:
-        raise SearchError("State has an invalid stemming setting")
-    metadata = verify_collection(client, collection, language, count, stem=stem)
+    curated = state.get("curated", False)
+    if type(stem) is not bool or type(curated) is not bool:
+        raise SearchError("State has invalid search settings")
+    metadata = verify_collection(client, collection, language, count, stem=stem, curated=curated)
     alias = alias_for(language)
     # Freeze eligibility before switching. A concurrently published version was
     # still preparing in this snapshot and must survive this build's cleanup.

@@ -1,0 +1,7 @@
+# Путь и вес через пробел. После веса можно указать точные запросы через |.
+# С #якорем правило применяется только к указанному подразделу.
+
+docs_ngweb/source/admin_interface.html 100
+
+docs_ngweb/source/feature_table.html#table-search-filter 100 фильтрация | фильтр
+docs_ngconnect/source/filter.html 90 фильтрация | фильтр

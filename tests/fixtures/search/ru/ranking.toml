@@ -1,0 +1,48 @@
+[rules]
+module_priorities = """
+fixture_web 40
+"""
+page_priorities = """
+fixture_desktop/ranking.html 100
+fixture_desktop/ranking.html#boost 101
+fixture_ungrouped/unrelated.html 1000
+"""
+
+[[documents]]
+id = "other-module"
+url = "/fixture_desktop/other.html"
+content = "сигнал"
+
+[[documents]]
+id = "web-module"
+url = "/fixture_web/other.html"
+content = "сигнал"
+
+[[documents]]
+id = "intro"
+url = "/fixture_desktop/ranking.html"
+content = "сигнал"
+
+[[documents]]
+id = "appendix"
+url = "/fixture_desktop/ranking.html#appendix"
+content = "сигнал"
+
+[[documents]]
+id = "boosted-section"
+url = "/fixture_desktop/ranking.html#boost"
+content = "сигнал"
+
+[[documents]]
+id = "better-match"
+heading = "сигнал"
+
+[[documents]]
+id = "unrelated"
+content = "архив"
+
+[[queries]]
+query = "сигнал"
+params = { prefix = "false", num_typos = 0 }
+# Страницы с одинаковым весом могут поменяться местами внутри группы.
+expected = ["better-match", "boosted-section", ["intro", "appendix"], "web-module", "other-module"]

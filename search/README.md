@@ -30,7 +30,7 @@ pybabel compile --directory=source/locale --domain=sphinx
 sphinx-autobuild source build
 ```
 
-После успешной сборки или изменения алиасов обновите индекс в другом терминале:
+После сборки или изменения настроек поиска обновите индекс в другом терминале:
 
 ```bash
 python scripts/typesense_search.py local build --language ru
@@ -43,3 +43,24 @@ python scripts/typesense_search.py local build --language ru
 базовая карта | подложка
 трек | трэк
 ```
+
+- `search/module-priorities.txt` общий вес модуля;
+- `search/page-priorities.txt` вес страницы и правила для точных запросов.
+
+```text
+# search/module-priorities.txt
+docs_ngweb 40
+
+# search/page-priorities.txt
+docs_ngweb/source/admin_interface.html 100
+
+docs_ngweb/source/feature_table.html#table-search-filter 100 фильтрация | фильтр
+docs_ngconnect/source/filter.html 90 фильтрация | фильтр
+```
+
+При равной текстовой релевантности сначала учитывается вес страницы, затем
+вес модуля.
+
+FБез правила вес равен нулю.
+
+Путь до страницы задаёт вес всем её подразделам, а путь с `#якорем` одному подразделу.

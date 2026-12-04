@@ -1,0 +1,32 @@
+[rules]
+aliases = "базовая карта | подложка"
+
+[[documents]]
+id = "basemap"
+content = "базовая карта"
+
+[[documents]]
+id = "background"
+content = "подложка"
+
+[[documents]]
+id = "web-map"
+content = "веб-карта"
+
+[[queries]]
+query = "подложка"
+expected = [["basemap", "background"]]
+
+[[queries]]
+query = "базовая карта"
+expected = [["basemap", "background"]]
+
+[[queries]]
+query = "подложка"
+params = { enable_synonyms = "false" }
+expected = ["background"]
+
+[[queries]]
+query = "базовая карта"
+params = { enable_synonyms = "false" }
+expected = ["basemap"]
