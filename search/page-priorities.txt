@@ -5,3 +5,7 @@ docs_ngweb/source/admin_interface.html 100
 
 docs_ngweb/source/feature_table.html#table-search-filter 100 фильтрация | фильтр
 docs_ngconnect/source/filter.html 90 фильтрация | фильтр
+docs_ngcom/source/teams.html 90 | пользователя
+docs_ngweb/source/admin_interface.html#ngw-vector-export 90 | экспорт
+docs_ngweb/source/look.html#ngw-homepage 90 | адреса
+docs_ngweb/source/webmaps_admin.html#ngw-map-basemaps 90 | подложка
